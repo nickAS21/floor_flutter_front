@@ -9,7 +9,7 @@ import '../analytic_model.dart';
 import '../panel_info_model.dart';
 
 enum PanelMetricType {
-  power('Power (kWt)', 'kWt'),
+  power('Power (W)', 'W'),
   voltage('Voltage (V)', 'V'),
   current('Current (A)', 'A');
 
@@ -207,7 +207,7 @@ abstract class BasePanelChartPageState<T extends BasePanelChartPage> extends Ref
     Widget buildStatCell(String key) {
       final panel = last.panelInfoDtos?.panels[key];
       final rawVal = getPanelValue(panel);
-      final displayVal = metricType == PanelMetricType.power ? rawVal / 1000.0 : rawVal;
+      final displayVal = rawVal;
       final colorIndex = panelKeys.indexOf(key);
       final col = panelColors[colorIndex % panelColors.length];
 
@@ -221,7 +221,7 @@ abstract class BasePanelChartPageState<T extends BasePanelChartPage> extends Ref
               style: const TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.w400),
             ),
             Text(
-              displayVal.toStringAsFixed(1),
+              displayVal.toStringAsFixed(0),
               style: TextStyle(color: col, fontSize: 10, fontWeight: FontWeight.bold),
             ),
             Text(
@@ -270,7 +270,7 @@ abstract class BasePanelChartPageState<T extends BasePanelChartPage> extends Ref
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text("Solar: ", style: TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.w400)),
-                    Text(last.solarPower.toStringAsFixed(1), style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold)),
+                    Text(last.solarPower.toStringAsFixed(0), style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold)),
                     const Text(" W", style: TextStyle(color: Colors.black54, fontSize: 9, fontWeight: FontWeight.w400)),
                   ],
                 ),
@@ -432,8 +432,8 @@ abstract class BasePanelChartPageState<T extends BasePanelChartPage> extends Ref
                             reservedSize: 35,
                             interval: yInterval,
                             getTitlesWidget: (v, m) {
-                              final double displayVal = metricType == PanelMetricType.power ? v / 1000.0 : v;
-                              return Text(displayVal.toStringAsFixed(1), style: const TextStyle(fontSize: 8));
+                              final double displayVal = v;
+                              return Text(displayVal.toStringAsFixed(0), style: const TextStyle(fontSize: 8));
                             },
                           ),
                         ),

@@ -113,7 +113,7 @@ class _AnalyticsSolarPanelsPageState extends State<AnalyticsSolarPanelsPage>
     for (var metric in activeMetricsList) {
       switch (metric) {
         case PanelMetricType.power:
-          activeTabs.add(const Tab(height: 36, child: Text("Power (kWt)", style: TextStyle(fontSize: 11))));
+          activeTabs.add(const Tab(height: 36, child: Text("Power (W)", style: TextStyle(fontSize: 11))));
           activePages.add(PanelPowerChartPage(
             location: widget.location,
             chartScale: _metricScales[PanelMetricType.power]!,
