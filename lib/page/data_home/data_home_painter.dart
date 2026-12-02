@@ -73,7 +73,7 @@ class DataHomePainter extends CustomPainter {
       // dy + 35 — це відступ вниз, щоб текст не перекривав іконку
       textPainter.paint(
         canvas,
-        Offset(invC.dx - textPainter.width / 2, invC.dy + 35),
+        Offset(invC.dx - textPainter.width / 2, invC.dy - 42),
       );
     }
 

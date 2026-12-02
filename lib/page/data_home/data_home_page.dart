@@ -152,7 +152,9 @@ class _HomePageState extends RefreshableState<HomePage> with SingleTickerProvide
   Widget build(BuildContext context) {
     if (_isLoading || _dataHome == null) return const Center(child: CircularProgressIndicator());
 
-    final double batW = _dataHome!.batteryVol * _dataHome!.batteryCurrent;
+    final double batW = _dataHome!.batteryPower != 0
+        ? _dataHome!.batteryPower
+        : (_dataHome!.batteryVol * _dataHome!.batteryCurrent);
     final bool isBatteryAlarm = _dataHome!.batterySoc < BatteryStatus.alarm.value;
 
     String timePart = (_dataHome!.timestampLastUpdateGridStatus.isEmpty || _dataHome!.timestampLastUpdateGridStatus == "null")
@@ -160,8 +162,8 @@ class _HomePageState extends RefreshableState<HomePage> with SingleTickerProvide
         : "${_dataHome!.timestampLastUpdateGridStatus}\n";
 
     String voltageInfo = "";
-    if (_dataHome!.gridStatusRealTimeOnLine && _dataHome!.gridVoltageLs.isNotEmpty) {
-      List<String> formattedVoltages = _dataHome!.gridVoltageLs.entries
+    if (_dataHome!.gridStatusRealTimeOnLine && _dataHome!.gridVoltages.isNotEmpty) {
+      List<String> formattedVoltages = _dataHome!.gridVoltages.entries
           .map((e) => "L${e.key}: ${e.value.toInt()} V")
           .toList();
 
@@ -216,7 +218,7 @@ class _HomePageState extends RefreshableState<HomePage> with SingleTickerProvide
                           ),
                         ),
                         _buildNode(0, solarY, "lib/assets/data_home/solar-panel-100.png", AppLocalizations.of(context)!.solarPanel, "${_dataHome!.solarPower.toInt()} W"),
-                        _buildNode(0, inverterY, "lib/assets/data_home/solar-inverter.png", "", ""),
+                        _buildNode(0, inverterY, "lib/assets/data_home/solar-inverter.png", "", "${_dataHome!.inverterPower.toInt()} W", ),
 
                         // АКУМУЛЯТОР З БЛИМАННЯМ ТА ЧЕРВОНИМ ТЕКСТОМ
                         _buildNode(

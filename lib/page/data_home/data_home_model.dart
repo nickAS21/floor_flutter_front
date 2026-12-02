@@ -3,6 +3,8 @@ class DataHome {
   final double batterySoc;
   final double batteryVol;
   final double batteryCurrent;
+  final double batteryPower;
+  final double inverterPower;
   final double solarPower;
   final double homePower;
   final bool gridStatusRealTimeOnLine;
@@ -16,13 +18,15 @@ class DataHome {
   final double dailyBatteryCharge;
   final double dailyBatteryDischarge;
   final double dailyProductionSolarPower;
-  final Map<int, double> gridVoltageLs;
+  final Map<int, double> gridVoltages;
 
   DataHome({
     required this.timestamp,
     required this.batterySoc,
     required this.batteryVol,
     required this.batteryCurrent,
+    required this.batteryPower,
+    required this.inverterPower,
     required this.solarPower,
     required this.homePower,
     required this.gridStatusRealTimeOnLine,
@@ -36,22 +40,24 @@ class DataHome {
     required this.dailyBatteryCharge,
     required this.dailyBatteryDischarge,
     required this.dailyProductionSolarPower,
-    required this.gridVoltageLs,
+    required this.gridVoltages,
   });
 
   factory DataHome.fromJson(Map<String, dynamic> json) {
     final Map<int, double> voltages = {};
-    if (json['gridVoltageLs'] != null) {
-      (json['gridVoltageLs'] as Map<String, dynamic>).forEach((key, value) {
+    if (json['gridVoltages'] != null) {
+      (json['gridVoltages'] as Map<String, dynamic>).forEach((key, value) {
         voltages[int.parse(key)] = (value as num).toDouble();
       });
     }
     return DataHome(
-      gridVoltageLs: voltages,
+      gridVoltages: voltages,
       timestamp: json['timestamp'] ?? 0,
       batterySoc: (json['batterySoc'] ?? 0).toDouble(),
       batteryVol: (json['batteryVol'] ?? 0).toDouble(),
       batteryCurrent: (json['batteryCurrent'] ?? 0).toDouble(),
+      batteryPower: (json['batteryPower'] ?? 0).toDouble(),
+      inverterPower: (json['inverterPower'] ?? 0).toDouble(),
       solarPower: (json['solarPower'] ?? 0).toDouble(),
       homePower: (json['homePower'] ?? 0).toDouble(),
       gridStatusRealTimeOnLine: json['gridStatusRealTimeOnLine'] ?? false,
@@ -60,8 +66,8 @@ class DataHome {
       gridPower: (json['gridPower'] ?? 0).toDouble(),
       dailyConsumptionPower: (json['dailyConsumptionPower'] ?? json['consumptionPower'] ?? 0).toDouble(),
       dailyGridPower: (json['dailyGridPower'] ?? 0).toDouble(),
-      dailyGridDayPower: (json['dailyGridDayPower'] ?? 0).toDouble(), // Додано
-      dailyGridNightPower: (json['dailyGridNightPower'] ?? 0).toDouble(), // Додано
+      dailyGridDayPower: (json['dailyGridDayPower'] ?? 0).toDouble(),
+      dailyGridNightPower: (json['dailyGridNightPower'] ?? 0).toDouble(),
       dailyBatteryCharge: (json['dailyBatteryCharge'] ?? 0).toDouble(),
       dailyBatteryDischarge: (json['dailyBatteryDischarge'] ?? 0).toDouble(),
       dailyProductionSolarPower: (json['dailyProductionSolarPower'] ?? 0).toDouble(),
