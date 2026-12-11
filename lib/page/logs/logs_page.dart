@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/api_server_helper.dart';
 import '../../helpers/app_helper.dart';
+import '../../helpers/export_files_helper.dart';
 import '../data_home/data_location_type.dart';
 import '../refreshable_state.dart';
 
@@ -109,37 +110,26 @@ class _LogsPageState extends RefreshableState<LogsPage> {
     setState(() => _isExporting = true);
 
     try {
-      String? contentToSave;
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('accessToken') ?? '';
+      final headers = {"Authorization": "Bearer $token"};
+      final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
+
       String fileTag = period;
-      String? fetchError;
+      final targetFileName = 'logs_${widget.location.name}_${fileTag}_$timestamp.log';
+      final sourceUrl = '${_getApiUrl()}/$period';
 
-      // 1. Намагаємося отримати логи з нового API (/app/current або /app/previous)
+      File savedFile;
       try {
-        final prefs = await SharedPreferences.getInstance();
-        final token = prefs.getString('accessToken') ?? '';
-
-        final url = '${_getApiUrl()}/$period';
-        final response = await http.get(
-          Uri.parse(url),
-          headers: {"Authorization": "Bearer $token"},
-        ).timeout(const Duration(seconds: 30));
-
-        if (response.statusCode == 200 &&
-            response.body.trim().isNotEmpty &&
-            response.body.trim() != 'null') {
-          contentToSave = response.body;
-        } else if (response.statusCode != 200) {
-          fetchError = "Статус сервера: ${response.statusCode}";
-        }
+        savedFile = await ExportFilesHelper.exportFromUrl(
+          sourceUrl: sourceUrl,
+          targetFileName: targetFileName,
+          headers: headers,
+        );
       } catch (e) {
         debugPrint("Export API ($period) error: $e");
-        fetchError = e.toString();
-      }
-
-      // 2. Якщо повернувся null, порожньо або сталася помилка — пропонуємо зберегти з буфера
-      if (contentToSave == null) {
         if (!mounted) return;
-        final useBuffer = await _askFallbackToBuffer(period, fetchError);
+        final useBuffer = await _askFallbackToBuffer(period, e.toString());
         if (!useBuffer) return;
 
         if (_appLogs.trim().isEmpty ||
@@ -147,26 +137,19 @@ class _LogsPageState extends RefreshableState<LogsPage> {
             _appLogs == "Оновлення...") {
           throw Exception("Оперативний буфер також порожній");
         }
-        contentToSave = _appLogs;
+
         fileTag = 'buffer';
+        final bufferFileName = 'logs_${widget.location.name}_${fileTag}_$timestamp.log';
+        savedFile = await ExportFilesHelper.exportStringContent(
+          content: _appLogs,
+          targetFileName: bufferFileName,
+        );
       }
-
-      // 3. Зберігаємо файл у Downloads
-      final dir = await _getDownloadsDirectory();
-      if (dir == null) {
-        throw Exception("Не вдалося визначити папку Downloads");
-      }
-
-      final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
-      final fileName = 'logs_${widget.location.name}_${fileTag}_$timestamp.log';
-      final file = File('${dir.path}/$fileName');
-
-      await file.writeAsString(contentToSave);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Збережено: ${file.path}"),
+            content: Text("Збережено: ${savedFile.path}"),
             backgroundColor: Colors.green,
           ),
         );

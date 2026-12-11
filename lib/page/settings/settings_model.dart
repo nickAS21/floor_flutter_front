@@ -29,7 +29,7 @@ class SettingsModel {
     keySoc: "Критичний рівень заряду (SoC %)",
     keyHeaterNightAuto: "Авто-підігрів (Ніч/Зима)",
     keyHeaterGridOnAutoAllDay: "Підключення Grid(on) цілодобово",
-    keySeasonsId: "Пора року",
+    keySeasonsId: "Пора ротутку",
   };
 
   final String versionBackend;

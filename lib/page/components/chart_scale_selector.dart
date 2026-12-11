@@ -15,6 +15,7 @@ class ChartScaleSelector extends StatelessWidget {
     final String scalePercent = "${(currentScale * 100).round()}%";
 
     return PopupMenuButton<double>(
+      tooltip: "Zoom",
       initialValue: currentScale,
       onSelected: onScaleChanged,
       child: Padding(

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -5,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:intl/intl.dart';
 import 'package:floor_front/page/components/chart_scale_selector.dart'; // Імпорт ChartScaleSelector
+import '../../helpers/app_helper.dart';
+import '../../helpers/export_files_helper.dart';
 import '../data_home/data_location_type.dart';
 import '../refreshable_state.dart';
 import 'analytic_model.dart';
@@ -24,6 +27,7 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
   final AnalyticConnectService _service = AnalyticConnectService();
   List<AnalyticModel> _allData = [];
   bool _isLoading = true;
+  bool _isExporting = false;
 
   DateTime _selectedDate = DateTime.now();
   DateTime _startDate = DateTime.now().subtract(const Duration(days: 7));
@@ -372,18 +376,31 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
                       ],
                     ),
                   ),
-                  IconButton(icon: const Icon(Icons.upload_file, size: 20, color: Colors.black), onPressed: _importExcel),
-                  IconButton(icon: const Icon(Icons.calendar_today, size: 20, color: Colors.black), onPressed: _pickDate),
+                  IconButton(
+                    tooltip: "import history files",
+                    icon: const Icon(Icons.upload_file, size: 20, color: Colors.black),
+                    onPressed: _importExcel,
+                  ),
+                  _isExporting
+                      ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                      : IconButton(
+                    tooltip: "Експорт поточного перегляду",
+                    icon: const Icon(Icons.download, size: 20, color: Colors.black),
+                    onPressed: _exportCurrentView,
+                  ),
 
-                  // Встановлено уніфікований віджет селектора масштабу
-                  ChartScaleSelector(
-                    currentScale: _chartScale,
-                    onScaleChanged: (newScale) {
-                      setState(() => _chartScale = newScale);
-                    },
+                  IconButton(
+                    tooltip: "Select date",
+                    icon: const Icon(Icons.calendar_today, size: 20, color: Colors.black),
+                    onPressed: _pickDate,
                   ),
 
                   PopupMenuButton<ViewMode>(
+                    tooltip: "Select period date",
                     icon: const Icon(Icons.tune, size: 20, color: Colors.black),
                     onSelected: (val) async {
                       switch (val) {
@@ -398,6 +415,14 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
                       const PopupMenuItem(value: ViewMode.year, child: Text("Рік")),
                       const PopupMenuItem(value: ViewMode.period, child: Text("Період")),
                     ],
+                  ),
+
+                  // Встановлено уніфікований віджет селектора масштабу
+                  ChartScaleSelector(
+                    currentScale: _chartScale,
+                    onScaleChanged: (newScale) {
+                      setState(() => _chartScale = newScale);
+                    },
                   ),
                 ],
               ),
@@ -417,6 +442,114 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
       ),
     );
   }
+
+  Future<void> _exportCurrentView() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+
+    try {
+      final ts = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
+      final savedPaths = <String>[];
+
+      switch (_currentMode) {
+        case ViewMode.day:
+          final items = await _service.getAnalyticDay(
+            date: _selectedDate,
+            location: widget.location,
+          );
+          final dayStr = DateFormat(AppHelper.paternYYYYMMDD).format(_selectedDate);
+          final file = await ExportFilesHelper.exportStringContent(
+            content: jsonEncode(items.map((e) => e.toJson()).toList()),
+            targetFileName: 'analytic_${widget.location.name}_day_${dayStr}_$ts.json',
+          );
+          savedPaths.add(file.path);
+          break;
+
+        case ViewMode.month:
+          final items = await _service.getAnalyticMonth(
+            date: _selectedDate,
+            location: widget.location,
+          );
+          final monthStr = DateFormat('yyyy-MM').format(_selectedDate);
+          final file = await ExportFilesHelper.exportStringContent(
+            content: jsonEncode(items.map((e) => e.toJson()).toList()),
+            targetFileName: 'analytic_${widget.location.name}_month_${monthStr}_$ts.json',
+          );
+          savedPaths.add(file.path);
+          break;
+
+        case ViewMode.year:
+          final items = await _service.getAnalyticYear(
+            year: _selectedDate.year,
+            location: widget.location,
+          );
+          final file = await ExportFilesHelper.exportStringContent(
+            content: jsonEncode(items.map((e) => e.toJson()).toList()),
+            targetFileName: 'analytic_${widget.location.name}_year_${_selectedDate.year}_$ts.json',
+          );
+          savedPaths.add(file.path);
+          break;
+
+        case ViewMode.period:
+          final start = DateTime(_startDate.year, _startDate.month, _startDate.day);
+          final end = DateTime(_endDate.year, _endDate.month, _endDate.day);
+          if (end.isBefore(start)) {
+            throw Exception("Дата завершення періоду менша за дату початку");
+          }
+
+          var cursorMonth = DateTime(start.year, start.month, 1);
+          final lastMonth = DateTime(end.year, end.month, 1);
+
+          while (!cursorMonth.isAfter(lastMonth)) {
+            final monthFirstDay = DateTime(cursorMonth.year, cursorMonth.month, 1);
+            final monthLastDay = DateTime(cursorMonth.year, cursorMonth.month + 1, 0);
+
+            final chunkStart = start.isAfter(monthFirstDay) ? start : monthFirstDay;
+            final chunkEnd = end.isBefore(monthLastDay) ? end : monthLastDay;
+
+            final items = await _service.getAnalyticDays(
+              dateStart: chunkStart,
+              dateFinish: chunkEnd,
+              location: widget.location,
+            );
+
+            final sStr = DateFormat(AppHelper.paternYYYYMMDD).format(chunkStart);
+            final eStr = DateFormat(AppHelper.paternYYYYMMDD).format(chunkEnd);
+            final file = await ExportFilesHelper.exportStringContent(
+              content: jsonEncode(items.map((e) => e.toJson()).toList()),
+              targetFileName: 'analytic_${widget.location.name}_period_${sStr}_to_${eStr}_$ts.json',
+            );
+            savedPaths.add(file.path);
+
+            cursorMonth = DateTime(cursorMonth.year, cursorMonth.month + 1, 1);
+          }
+          break;
+      }
+
+      if (!mounted) return;
+      debugPrint("Export analytics done (${savedPaths.length}): ${savedPaths.join(', ')}");
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Збережено (${savedPaths.length}): ${savedPaths.join(', ')}"),
+          backgroundColor: Colors.green,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      debugPrint("Export analytics failed: $e");
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Помилка збереження: $e"),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
+  }
+
 
   Widget _buildStats(AnalyticModel last) {
     return Container(

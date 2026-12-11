@@ -98,6 +98,6 @@ class AnalyticModel {
     'temperatureIn': temperatureIn,
     'humidityIn': humidityIn,
     'luminanceIn': luminanceIn,
-    'panelInfoDtos': panelInfoDtos,
+    'panelInfoDtos': panelInfoDtos?.toJson(),
   };
 }

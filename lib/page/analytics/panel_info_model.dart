@@ -36,6 +36,18 @@ class PanelInfoModel {
   }
 
   String get pvKey => '${parallelInfo}_PV$pvIndex';
+
+  Map<String, dynamic> toJson() => {
+    'timeStamp': timeStamp,
+    'pvIndex': pvIndex,
+    'parallelInfo': parallelInfo,
+    'pvVoltageCurV': pvVoltageCurV,
+    'pvCurrentCurA': pvCurrentCurA,
+    'pvPowerCurW': pvPowerCurW,
+    'vendor': vendor,
+    'modelName': modelName,
+    'panelsCount': panelsCount,
+  };
 }
 
 class PanelInfoModels {
@@ -71,4 +83,9 @@ class PanelInfoModels {
       panels: panelsMap,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'timestamp': timestamp,
+    'panels': panels.map((key, val) => MapEntry(key, val.toJson())),
+  };
 }
