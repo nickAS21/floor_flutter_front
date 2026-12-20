@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -55,6 +56,20 @@ class ExportFilesHelper {
 
     final file = File('${dir.path}/$targetFileName');
     return await file.writeAsString(content);
+  }
+
+  /// Зберігає сирі байти [bytes] (наприклад, ZIP-архів) під ім'ям [targetFileName].
+  static Future<File> exportBytesContent({
+    required Uint8List bytes,
+    required String targetFileName,
+  }) async {
+    final dir = await getDownloadsDir();
+    if (dir == null) {
+      throw Exception("Не вдалося визначити папку Downloads");
+    }
+
+    final file = File('${dir.path}/$targetFileName');
+    return await file.writeAsBytes(bytes, flush: true);
   }
 }
 

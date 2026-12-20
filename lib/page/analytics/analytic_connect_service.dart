@@ -51,6 +51,38 @@ class AnalyticConnectService {
     return _sendGetRequest(path);
   }
 
+  Future<({String fileName, Uint8List bytes})> downloadRawExport({
+    required LocationType location,
+    required String period,
+  }) async {
+    final uri = Uri.parse(
+      '${ApiServerHelper.backendUrl}${AppHelper.apiPathAnalytic}/export/raw',
+    ).replace(
+      queryParameters: {
+        'locationType': location.name,
+        'period': period,
+      },
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('accessToken') ?? '';
+
+    final response = await http.get(
+      uri,
+      headers: {'Authorization': 'Bearer $token'},
+    ).timeout(const Duration(seconds: 60));
+
+    if (response.statusCode != 200) {
+      throw Exception('RAW export failed: HTTP ${response.statusCode}');
+    }
+
+    final disposition = response.headers['content-disposition'] ?? '';
+    final match = RegExp(r'filename="?([^"]+)"?').firstMatch(disposition);
+    final fileName = match?.group(1) ?? '${location.name}_${period}_raw.zip';
+
+    return (fileName: fileName, bytes: response.bodyBytes);
+  }
+
   Future<List<AnalyticModel>> _sendGetRequest(String path) async {
     final String fullUrl = '${ApiServerHelper.backendUrl}$path';
     try {

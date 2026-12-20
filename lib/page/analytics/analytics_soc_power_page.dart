@@ -392,6 +392,11 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
                     icon: const Icon(Icons.download, size: 20, color: Colors.black),
                     onPressed: _exportCurrentView,
                   ),
+                  IconButton(
+                    tooltip: "RAW експорт з сервера",
+                    icon: const Icon(Icons.folder_zip, size: 20, color: Colors.black),
+                    onPressed: _isExporting ? null : _exportRaw,
+                  ),
 
                   IconButton(
                     tooltip: "Select date",
@@ -550,6 +555,41 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
     }
   }
 
+  Future<void> _exportRaw() async {
+    if (_isExporting) return;
+    setState(() => _isExporting = true);
+    try {
+      final period = switch (_currentMode) {
+        ViewMode.day => DateFormat('yyyy-MM-dd').format(_selectedDate),
+        ViewMode.month => DateFormat('yyyy-MM').format(_selectedDate),
+        ViewMode.year => DateFormat('yyyy').format(_selectedDate),
+        ViewMode.period => DateFormat('yyyy-MM').format(_startDate),
+      };
+      final raw = await _service.downloadRawExport(
+        location: widget.location,
+        period: period,
+      );
+      final targetName = raw.fileName.trim().isNotEmpty
+          ? raw.fileName.trim()
+          : '${widget.location.name}_${period}_raw.zip';
+
+      final file = await ExportFilesHelper.exportBytesContent(
+        bytes: raw.bytes,
+        targetFileName: targetName,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('RAW збережено: ${file.path}'), backgroundColor: Colors.green),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Помилка RAW експорту: $e'), backgroundColor: Colors.red),
+      );
+    } finally {
+      if (mounted) setState(() => _isExporting = false);
+    }
+  }
 
   Widget _buildStats(AnalyticModel last) {
     return Container(
