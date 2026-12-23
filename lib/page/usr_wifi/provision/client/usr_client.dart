@@ -1,4 +1,6 @@
 
+import '../../../../esp/info/data_esp_bms_info.dart';
+
 abstract class UsrClient {
   String? mac;
   String? ssidName;

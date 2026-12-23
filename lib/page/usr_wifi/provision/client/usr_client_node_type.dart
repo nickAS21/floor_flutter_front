@@ -2,7 +2,7 @@ enum UsrClientNodeType {
   a2("USR-WIFI232-A2_", "WIFI232-A2", isBleSupported: false),
   b2("USR-WIFI232-B2_", "WIFI232-B2", isBleSupported: false),
   s100("USR-S100-", "S100", isBleSupported: false),
-  esp("ESP-", "ESP", isBleSupported: true),
+  esp("ESP", "ESP", isBleSupported: true),
   bl602("BL602-", "BL602", isBleSupported: true);
 
   final String prefix;

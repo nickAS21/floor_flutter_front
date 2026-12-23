@@ -2,6 +2,7 @@ import 'package:floor_front/page/usr_wifi/provision/usr_provision_base.dart';
 import 'package:floor_front/page/usr_wifi/provision/usr_provision_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../esp/info/data_esp_bms_info.dart';
 import '../../../esp/provision/ble_client_node.dart';
 import '../../../esp/provision/ble_client_node_scanner.dart';
 import '../../../helpers/app_helper.dart';
@@ -60,6 +61,12 @@ abstract class UsrProvisionBasePage<T extends StatefulWidget> extends State<T> {
 
   /// Вибір BLE-node зі списку
   Future<void> onSelectBleClientNode(BleClientNodeDiscovered clientNode) async {
+    await onScanNetworksBleClientNode(clientNode);
+    await onScanBleBleClientNode(clientNode);
+    await onScanRs485BleClientNode(clientNode);
+  }
+
+  Future<void> onScanNetworksBleClientNode(BleClientNodeDiscovered clientNode) async {
     if (isLoading) return;
 
     final selectedMac = clientNode.id.toUpperCase();
@@ -113,6 +120,92 @@ abstract class UsrProvisionBasePage<T extends StatefulWidget> extends State<T> {
       if (mounted) {
         setState(() => status = 'Помилка сканування Wi-Fi: $e');
       }
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+        validateFormInternal();
+      }
+    }
+  }
+
+  void _mergeBmsList(
+      BleClientNode bleClient,
+      List<DataEspBmsInfo> incoming,
+      ConnectInterfaceType interfaceType,
+      ) {
+    final kept = bleClient.bmsList
+        .where((item) => item.interfaceType != interfaceType)
+        .toList();
+
+    final seen = <String>{};
+    final merged = <DataEspBmsInfo>[];
+
+    for (final item in [...kept, ...incoming]) {
+      final key = item.interfaceType == ConnectInterfaceType.rs485
+          ? 'rs485:${item.addressRs485}:${item.mac.toUpperCase()}'
+          : 'ble:${item.mac.toUpperCase()}';
+      if (seen.add(key)) {
+        merged.add(item);
+      }
+    }
+
+    bleClient.bmsList = merged;
+  }
+
+  Future<void> onScanBleBleClientNode(BleClientNodeDiscovered clientNode) async {
+    if (isLoading) return;
+    if (nodeClient is! BleClientNode) {
+      setState(() => status = 'Помилка: клієнт не підтримує BLE');
+      return;
+    }
+
+    setState(() => isLoading = true);
+    try {
+      final bleClient = nodeClient as BleClientNode;
+      final selectedMac = clientNode.id.toUpperCase();
+      bleClient.mac = selectedMac;
+      bleClient.deviceType = clientNode.clientNodeType;
+      bleClient.ssidName = clientNode.name;
+
+      final list = await bleClient.scanBleTargetDevices();
+      if (!mounted) return;
+
+      setState(() {
+        _mergeBmsList(bleClient, list, ConnectInterfaceType.ble);
+      });
+    } catch (e) {
+      if (mounted) setState(() => status = 'Помилка сканування BLE: $e');
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+        validateFormInternal();
+      }
+    }
+  }
+
+  Future<void> onScanRs485BleClientNode(BleClientNodeDiscovered clientNode) async {
+    if (isLoading) return;
+    if (nodeClient is! BleClientNode) {
+      setState(() => status = 'Помилка: клієнт не підтримує BLE');
+      return;
+    }
+
+    setState(() => isLoading = true);
+    try {
+      final bleClient = nodeClient as BleClientNode;
+      final selectedMac = clientNode.id.toUpperCase();
+      bleClient.mac = selectedMac;
+      bleClient.deviceType = clientNode.clientNodeType;
+      bleClient.ssidName = clientNode.name;
+
+      final list = await bleClient.scanRs485TargetDevices();
+      if (!mounted) return;
+
+      setState(() {
+        _mergeBmsList(bleClient, list, ConnectInterfaceType.rs485);
+      });
+    } catch (e) {
+      if (mounted) setState(() => status = 'Помилка сканування RS485: $e');
     } finally {
       if (mounted) {
         setState(() => isLoading = false);

@@ -7,6 +7,7 @@ import 'http/usr_wifi_232_http_client.dart';
 class UsrClientFactory {
   static Future<UsrClient> discoverDevice() async {
 
+
     final s100Result = await getMacWithRetry(UsrS100HttpClient());
     if (s100Result.isNotBlank){
       debugPrint("Виявлено пристрій серії S100 (MAC: $s100Result)");

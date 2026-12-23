@@ -4,9 +4,9 @@ import 'package:floor_front/helpers/app_helper.dart';
 import 'package:floor_front/page/usr_wifi/provision/usr_provision_base.dart';
 import 'package:flutter/cupertino.dart';
 
-import '../../../esp/provision/bl602_wifi_network.dart';
+import '../../../esp/provision/ble_wifi_network.dart';
 import '../../../esp/provision/ble_client_node.dart';
-import '../../../esp/provision/ble_helper_bl602.dart';
+import '../../../esp/provision/ble_helper.dart';
 import 'client/usr_client.dart';
 
 class UsrProvisionLinux extends UsrProvisionBase {
@@ -58,7 +58,7 @@ class UsrProvisionLinux extends UsrProvisionBase {
   }
 
   Future<List<Map<String, dynamic>>> getLinuxWifi() async {
-    final List<Bl602WifiNetwork> foundModels = [];
+    final List<BleWifiNetwork> foundModels = [];
     final result = await Process.run('nmcli', [
       '-t',
       '-f', 'SSID,SIGNAL,BSSID',
@@ -67,7 +67,7 @@ class UsrProvisionLinux extends UsrProvisionBase {
 
     if (result.exitCode == 0) {
       final lines = result.stdout.toString().split('\n');
-      final Map<String, Bl602WifiNetwork> uniqueNetworks = {};
+      final Map<String, BleWifiNetwork> uniqueNetworks = {};
 
       for (var line in lines) {
         if (line.trim().isEmpty) continue;
@@ -86,13 +86,13 @@ class UsrProvisionLinux extends UsrProvisionBase {
           final ssid = parts.sublist(0, parts.length - 7).join(':').trim();
 
           if (ssid.isNotEmpty && ssid != "--") {
-            final network = Bl602WifiNetwork(
+            final network = BleWifiNetwork(
               ssid: ssid,
               bssid: bssid,
               rssi: signal,
               channel: 0,
               auth: 0,
-              state: Bl602BleWifiState.WIFI_STATE_UNKNOWN,
+              state: BleWifiState.WIFI_STATE_UNKNOWN,
             );
 
             // Фільтрація дублікатів за найсильнішим сигналом

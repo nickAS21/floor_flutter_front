@@ -4,17 +4,95 @@ import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../page/usr_wifi/info/data_usr_wifi_info.dart';
+import '../../page/usr_wifi/provision/client/connect_interface_type.dart';
 import '../../page/usr_wifi/provision/client/usr_client.dart';
 import '../../page/usr_wifi/provision/client/usr_client_node_type.dart';
 import '../info/data_esp_bms_info.dart';
 import 'ble_helper_bl602.dart';
-import 'ble_helper_esp.dart';
+import 'ble_helper.dart';
 
 class BleClientNode implements UsrClient {
   UsrClientNodeType deviceType;
 
-  Future<List<DataEspBmsInfo>> _scanBleTargetDevices() async => [];
-  Future<List<DataEspBmsInfo>> _scanRs485TargetDevices() async => [];
+  Future<List<DataEspBmsInfo>> scanBleTargetDevices() async {
+    final result = <DataEspBmsInfo>[];
+    if (!await _startBleNotifications()) return result;
+
+    try {
+      for (var i = 0; i < BleHelper.WIFI_SCAN_ITEMS_MAX; i++) {
+        _resetNotifyCompleter();
+
+        final cmd = BleHelper.buildBleDataGetCommand();
+        if (!await _writeToNodeCharacteristic(cmd)) break;
+
+        final resp = await _readFromBleCharacteristic();
+        if (resp.isEmpty) break;
+
+        final jsonMap = BleHelper.extractJsonPayload(resp, 'BLE_LIST');
+        if (jsonMap == null || jsonMap.isEmpty) {
+          if (result.isEmpty) {
+            await Future.delayed(const Duration(milliseconds: 300));
+            continue; // <-- тут замість break
+          }
+          break;
+        }
+
+        result.add(
+          DataEspBmsInfo(
+            mac: (jsonMap['mac'] ?? '').toString(),
+            name: (jsonMap['name'] ?? '').toString(),
+            interfaceType: ConnectInterfaceType.ble,
+          ),
+        );
+        await Future.delayed(const Duration(milliseconds: 200));
+      }
+      return result;
+    } finally {
+      await _stopBleNotifications();
+    }
+  }
+
+  Future<List<DataEspBmsInfo>> scanRs485TargetDevices() async {
+    final result = <DataEspBmsInfo>[];
+    if (!await _startBleNotifications()) return result;
+
+    try {
+      for (var i = 0; i < BleHelper.WIFI_SCAN_ITEMS_MAX; i++) {
+        _resetNotifyCompleter();
+
+        final cmd = BleHelper.buildRs485DataGetCommand();
+        if (!await _writeToNodeCharacteristic(cmd)) break;
+
+        final resp = await _readFromBleCharacteristic();
+        if (resp.isEmpty) break;
+
+        final jsonMap = BleHelper.extractJsonPayload(resp, 'RS485_LIST');
+        if (jsonMap == null || jsonMap.isEmpty) {
+          if (result.isEmpty) {
+            await Future.delayed(const Duration(milliseconds: 300));
+            continue; // <-- тут замість break
+          }
+          break;
+        }
+
+        final rawAddr = jsonMap['addr'] ?? jsonMap['addressRs485'];
+        final addr = rawAddr is int ? rawAddr : int.tryParse('$rawAddr') ?? 1;
+
+        result.add(
+          DataEspBmsInfo(
+            mac: (jsonMap['mac'] ?? '').toString(),
+            name: (jsonMap['name'] ?? 'Daren-RS485-1').toString(),
+            interfaceType: ConnectInterfaceType.rs485,
+            addressRs485: addr,
+          ),
+        );
+        await Future.delayed(const Duration(milliseconds: 200));
+      }
+      return result;
+    } finally {
+      await _stopBleNotifications();
+    }
+  }
 
   DBusClient? _notifyClient;
   StreamSubscription<DBusSignal>? _notifySubscription;
@@ -48,59 +126,196 @@ class BleClientNode implements UsrClient {
   /// Сканування Wi-Fi мереж через BLE D-Bus
   Future<List<Map<String, dynamic>>> getScanResults() async {
     try {
-      final scanCommand = BleHelperBl602.buildWifiScanCommand();
+      return await _getScanResultsViaNotify();
+    } catch (e, stackTrace) {
+      debugPrint('[BLE][WIFI_SCAN][ERROR], error=$e');
+      debugPrintStack(stackTrace: stackTrace);
+      throw StateError('Не вдалося надіслати для Ble Node -> CMD_WIFI_SCAN, error=$e');
+    }
+  }
 
-      debugPrint('КРОК 5.3: [BLE][CMD_WIFI_SCAN] -> (9) - START');
+  Future<List<Map<String, dynamic>>> _getScanResultsViaNotify() async {
+    final scanCommand = BleHelper.buildWifiScanCommand();
 
-      if (!await _writeToBleCharacteristic(scanCommand)) {
-        throw StateError('Не вдалося надіслати CMD_WIFI_SCAN.');
+    debugPrint('КРОК 5.3: [BLE_NODE_BL602][CMD_WIFI_SCAN] -> (9) - START');
+    // TODO Debug
+    final cmdId = scanCommand.length > 16 ? scanCommand[16] : -1;
+    final ctrl = scanCommand.isNotEmpty ? scanCommand[0] : -1;
+    debugPrint(
+      'Debug КРОК 5.3.0.1: [BLE][TX][SCAN] ctrl=0x${ctrl.toRadixString(16).padLeft(2, '0')} '
+          'cmd=$cmdId len=${scanCommand.length} '
+          'hex=${scanCommand.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+    );
+
+    if (!await _startBleNotifications()) {
+      throw StateError('Не вдалося запустити BLE Notifications (FF02).');
+    }
+
+    try {
+      if (!await _writeToNodeCharacteristic(scanCommand)) {
+        throw StateError('Не вдалося надіслати CMD_WIFI_SCAN то BLE_NODE_BL602.');
       }
 
-      // Даємо прошивці час на фізичне сканування ефіру
-      await Future.delayed(const Duration(milliseconds: 2500));
+      await Future.delayed(const Duration(milliseconds: 7000));
 
       final networks = <Map<String, dynamic>>[];
       final seenBssids = <String>{};
 
-      for (var i = 0; i < BleHelperBl602.WIFI_SCAN_ITEMS_MAX; i++) {
-        final command = BleHelperBl602.buildWifiDataGetCommand();
+    for (var i = 0; i < BleHelper.WIFI_SCAN_ITEMS_MAX; i++) {
+      _resetNotifyCompleter();
 
-        if (!await _writeToBleCharacteristic(command)) {
-          debugPrint('[BLE][WIFI_SCAN][ABORT] Запис не вдався. Зупинка циклу.');
-          break; // Зупиняємо цикл одразу
-        }
-
-        final response = await _readBleCharacteristic();
-
-        // Парсимо строговою моделлю всередині
-        final networkModel = BleHelperBl602.parseWifiDataResponse(response);
-
-        if (networkModel == null || networkModel.ssid.isEmpty) {
-          await Future.delayed(const Duration(milliseconds: 200));
-          continue;
-        }
-
-        final key = networkModel.bssid.isNotEmpty ? networkModel.bssid : networkModel.ssid;
-
-        if (seenBssids.add(key)) {
-          // Конвертуємо модель у Map для збереження сумісності з UsrClient та UI
-          networks.add(networkModel.toJson());
-        }
-
-        await Future.delayed(const Duration(milliseconds: 200));
+      final command = BleHelper.buildWifiDataGetCommand();
+      // TODO Debug
+      debugPrint(
+        'Debug КРОК 5.3.0.2: [BLE][TX][DATA_GET#$i] cmd=${command.length > 16 ? command[16] : -1} '
+            'hex=${command.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+      );
+      if (!await _writeToNodeCharacteristic(command)) {
+      debugPrint('[BLE_NODE][WIFI_SCAN][ABORT] Запис не вдався. Зупинка циклу.');
+        break;
       }
 
-      debugPrint('КРОК 5.4: [BLE][CMD_WIFI_SCAN] -> (9) - RESULT, networks=${networks.length}');
+      final response = await _readFromBleCharacteristic();
+      if (response.isEmpty) {
+        break;
+      }
+
+      final networkModel = BleHelper.parseWifiDataResponse(response);
+      if (networkModel == null || networkModel.ssid.isEmpty) {
+        if (networks.isEmpty) {
+          await Future.delayed(const Duration(milliseconds: 300));
+          continue; // <-- тут замість break
+        }
+        break;
+      }
+
+      final key = networkModel.bssid.isNotEmpty ? networkModel.bssid : networkModel.ssid;
+      if (seenBssids.add(key)) {
+      networks.add(networkModel.toJson());
+      }
+
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+
+    debugPrint(
+    'КРОК 5.4: [BLE_NODE_BL602][CMD_WIFI_SCAN] -> (9) - RESULT, networks=${networks.length}',
+    );
 
       return networks;
-    } catch (e, stackTrace) {
-      debugPrint('[BLE][WIFI_SCAN][ERROR], error=$e');
-      debugPrintStack(stackTrace: stackTrace);
-      throw StateError('Не вдалося надіслати для Ble Node -> CMD_WIFI_SCAN, error=$e');;
+    } finally {
+      await _stopBleNotifications();
     }
   }
+  // Future<List<Map<String, dynamic>>> _getEspMiniScanResultsViaNotify() async {
+  //   final deviceMac = mac;
+  //   if (deviceMac == null || deviceMac.isEmpty) {
+  //     throw StateError('BLE MAC-адреса не задана.');
+  //   }
+  //
+  //   final devicePath =
+  //       '/org/bluez/hci0/dev_${deviceMac.replaceAll(':', '_').toUpperCase()}';
+  //
+  //   debugPrint('КРОК 5.3.1: [BLE_NODE_ESP][CMD_WIFI_SCAN] -> (9) - START');
+  //   await _stopBleNotifications();
+  //   final client = DBusClient.system();
+  //   _notifyClient = client;
+  //
+  //   final charPath = await _findCharacteristicPath(
+  //     client,
+  //     devicePath,
+  //     forWrite: true,
+  //   );
+  //   if (charPath == null) {
+  //     await _stopBleNotifications();
+  //     throw StateError('Характеристику notify для ESP не знайдено.');
+  //   }
+  //
+  //   _notifyCharPath = charPath;
+  //   final buffer = StringBuffer();
+  //   final done = Completer<List<Map<String, dynamic>>>();
+  //
+  //   final stream = DBusSignalStream(
+  //     client,
+  //     sender: 'org.bluez',
+  //     interface: 'org.freedesktop.DBus.Properties',
+  //     name: 'PropertiesChanged',
+  //     path: DBusObjectPath(charPath),
+  //   );
+  //
+  //   _notifySubscription = stream.listen((signal) {
+  //     if (done.isCompleted) return;
+  //     if (signal.values.length < 2) {
+  //       debugPrint('[BLE_ESP][NOTIFY][DBG] short signal values=${signal.values.length}');
+  //       return;
+  //     }
+  //     final iface = signal.values[0];
+  //     final propsVal = signal.values[1];
+  //     if (iface is! DBusString ||
+  //         iface.value != 'org.bluez.GattCharacteristic1' ||
+  //         propsVal is! DBusDict) {
+  //       debugPrint('[BLE_ESP][NOTIFY][DBG] skip iface=$iface propsType=${propsVal.runtimeType}');
+  //       return;
+  //     }
+  //
+  //     final rawVal = propsVal.mapStringVariant()['Value'];
+  //     final arr = rawVal is DBusVariant ? rawVal.value : rawVal;
+  //     if (arr is! DBusArray) return;
+  //
+  //     final bytes = <int>[];
+  //     for (final item in arr.children) {
+  //       if (item is! DBusByte) return;
+  //       bytes.add(item.value);
+  //     }
+  //     if (bytes.isEmpty) return;
+  //
+  //     buffer.write(utf8.decode(bytes, allowMalformed: true));
+  //     final raw = buffer.toString();
+  //     final start = raw.indexOf('{');
+  //     final end = raw.lastIndexOf('}');
+  //     if (start == -1 || end <= start) return;
+  //
+  //     try {
+  //       final decoded = jsonDecode(raw.substring(start, end + 1));
+  //       if (decoded is Map<String, dynamic>) {
+  //         final wifiRaw = (decoded['wifiList'] as List?) ?? const [];
+  //         done.complete(
+  //           wifiRaw
+  //               .whereType()
+  //               .map((e) => Map<String, dynamic>.from(e))
+  //               .toList(),
+  //         );
+  //       }
+  //     } catch (_) {
+  //       // Неповний JSON — чекаємо наступний notify
+  //     }
+  //   });
+  //
+  //   final charObj = DBusRemoteObject(
+  //     client,
+  //     name: 'org.bluez',
+  //     path: DBusObjectPath(charPath),
+  //   );
+  //
+  //   try {
+  //     await charObj.callMethod('org.bluez.GattCharacteristic1', 'StartNotify', []);
+  //
+  //     final scanCmd = Uint8List.fromList('SCAN'.codeUnits);
+  //     if (!await _writeToEspMiniCharacteristic(scanCmd)) {
+  //       throw StateError('Не вдалося надіслати SCAN на ESP.');
+  //     }
+  //
+  //     final networks = await done.future.timeout(const Duration(seconds: 25));
+  //     debugPrint(
+  //       'КРОК 5.4.1: [BLE_NODE_ESP][CMD_WIFI_SCAN] -> (9) - RESULT, networks=${networks.length}',
+  //     );
+  //     return networks;
+  //   } on TimeoutException {
+  //     return const [];
+  //   } finally {
+  //     await _stopBleNotifications();
+  //   }
+  // }
 
-  /// Підключення до BLE Node та пошук GATT-характеристики за UUID
   /// Підключення до BLE Node та пошук GATT-характеристики за UUID
   Future<String?> _findCharacteristicPath(
       DBusClient client,
@@ -111,9 +326,7 @@ class BleClientNode implements UsrClient {
     const propertiesInterface = 'org.freedesktop.DBus.Properties';
     const characteristicInterface = 'org.bluez.GattCharacteristic1';
 
-    final targetUuid = forWrite
-        ? BleHelperBl602.BASE_UUID_HOST_WRITE
-        : BleHelperBl602.BASE_UUID_HOST_READ;
+    final targetUuid = (forWrite ? BleHelper.BASE_UUID_HOST_WRITE : BleHelper.BASE_UUID_HOST_NOTIFY).toLowerCase();
 
     final deviceMac = devicePath.split('dev_').last.replaceAll('_', ':');
 
@@ -149,8 +362,9 @@ class BleClientNode implements UsrClient {
           return (variant.value as DBusBoolean).value;
         }
       } catch (e) {
-        // Якщо об'єкт пристрою зник з D-Bus (наприклад, знеструмлений)
         if (e.toString().contains('UnknownObject')) {
+          // TODO Debug
+          debugPrint('Debug КРОК 5.3.0.4: [BLE][GATT][DUMP] MAC=$deviceMac target=$targetUuid — характеристик не знайдено');
           throw StateError('Пристрій $deviceMac зник з Bluetooth-ефіру (UnknownObject).');
         }
         debugPrint('[BLE][PROPERTY][ERROR] MAC=$deviceMac, property=Connected, error=$e');
@@ -175,15 +389,12 @@ class BleClientNode implements UsrClient {
         final errStr = e.toString();
         debugPrint('[BLE][CONNECT][ERROR] MAC=$deviceMac, result=$errStr');
 
-        // Якщо девайс уже підключається, не перериваємо — даємо цикл очікування
         if (!errStr.contains('InProgress')) {
-          // Якщо це фатальна помилка (нет пристрою, disconnect local тощо) — рвемо ланцюжок!
           throw Exception('Не вдалося ініціювати BLE-з`єднання ($deviceMac): $e');
         }
       }
     }
 
-    // Чекаємо фактичного підтвердження прапорця Connected від BlueZ
     final connectDeadline = DateTime.now().add(const Duration(seconds: 10));
     while (DateTime.now().isBefore(connectDeadline)) {
       connected = await getConnected() ?? false;
@@ -193,7 +404,6 @@ class BleClientNode implements UsrClient {
       await Future.delayed(const Duration(milliseconds: 300));
     }
 
-    // ЯКЩО НЕМАЄ КОННЕКТУ — ЗУПИНЯЄМО ВСЕ І КИДАЄМО EXCEPTION
     if (!connected) {
       debugPrint('[BLE][CONNECT][ERROR] MAC=$deviceMac: тайм-аут підключення.');
       throw TimeoutException('Тайм-аут підключення до BLE Node ($deviceMac). Пристрій вимкнено або поза зоною.');
@@ -206,7 +416,6 @@ class BleClientNode implements UsrClient {
       connected = await getConnected() ?? false;
 
       if (!connected) {
-        // Якщо зв'язок обірвався прямо під час пошуку
         throw StateError('BLE-з`єднання з $deviceMac раптово втрачено під час пошуку характеристики.');
       }
 
@@ -228,7 +437,8 @@ class BleClientNode implements UsrClient {
             }
 
             final interfaces = entry.value as DBusDict;
-            final characteristicValue = interfaces.children[const DBusString(characteristicInterface)];
+            final characteristicValue =
+            interfaces.children[const DBusString(characteristicInterface)];
 
             if (characteristicValue is! DBusDict) {
               continue;
@@ -242,7 +452,7 @@ class BleClientNode implements UsrClient {
 
             final uuid = (uuidValue.value as DBusString).value.toLowerCase();
 
-            if (uuid == targetUuid) {
+            if (uuid == targetUuid|| uuid.startsWith('0000$targetUuid')) {
               return objectPath;
             }
           }
@@ -255,9 +465,10 @@ class BleClientNode implements UsrClient {
       await Future.delayed(const Duration(milliseconds: 300));
     }
 
+    // TODO Debug
+
     throw StateError('Характеристику $targetUuid не знайдено на пристрої $deviceMac.');
   }
-
   /// Очікування байтів із BLE GATT-характеристики FF02 через Notifications
   Future<Uint8List> _readFromBleCharacteristic() async {
     final deviceMac = mac;
@@ -271,7 +482,7 @@ class BleClientNode implements UsrClient {
 
     if (completer == null) {
       debugPrint(
-        '[BLE][READ][ERROR] MAC=$deviceMac, UUID=${BleHelperBl602.BASE_UUID_HOST_READ}: '
+        '[BLE][READ][ERROR] MAC=$deviceMac, UUID=${BleHelper.BASE_UUID_HOST_NOTIFY}: '
             'Notifications не запущені.',
       );
       return Uint8List(0);
@@ -283,7 +494,7 @@ class BleClientNode implements UsrClient {
         onTimeout: () {
           debugPrint(
             '[BLE][NOTIFY][TIMEOUT] '
-                'MAC=$deviceMac, UUID=${BleHelperBl602.BASE_UUID_HOST_READ}: '
+                'MAC=$deviceMac, UUID=${BleHelper.BASE_UUID_HOST_NOTIFY}: '
                 'відповідь не отримано за 20 секунд.',
           );
           return Uint8List(0);
@@ -291,7 +502,7 @@ class BleClientNode implements UsrClient {
       );
 
       debugPrint(
-        '[BLE][READ][OK] MAC=$deviceMac, UUID=${BleHelperBl602.BASE_UUID_HOST_READ}, '
+        '[BLE][READ][OK] MAC=$deviceMac, UUID=${BleHelper.BASE_UUID_HOST_NOTIFY}, '
             'bytes=${bytes.length}, '
             'hex=${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
       );
@@ -299,7 +510,7 @@ class BleClientNode implements UsrClient {
       return bytes;
     } catch (e, stackTrace) {
       debugPrint(
-        '[BLE][READ][ERROR] MAC=$deviceMac, UUID=${BleHelperBl602.BASE_UUID_HOST_READ}, error=$e',
+        '[BLE][READ][ERROR] MAC=$deviceMac, UUID=${BleHelper.BASE_UUID_HOST_NOTIFY}, error=$e',
       );
       debugPrintStack(stackTrace: stackTrace);
       return Uint8List(0);
@@ -325,18 +536,14 @@ class BleClientNode implements UsrClient {
     }
 
     // 2. Передача Target Wi-Fi SSID
-    final ssidSent = await _writeToBleCharacteristic(
-      deviceType == UsrClientNodeType.esp
-          ? BleHelperEsp.buildWifiCredentialsPayload(targetSsid, "")
-          : BleHelperBl602.buildWifiSsidPacket(targetSsid),
+    final ssidSent = await _writeToNodeCharacteristic(
+      BleHelper.buildWifiSsidPacket(targetSsid),
     );
     if (!ssidSent) throw Exception('Не вдалося передати SSID через BLE.');
 
     // 3. Передача Target Wi-Fi Password
-    final passwordSent = await _writeToBleCharacteristic(
-      deviceType == UsrClientNodeType.esp
-          ? BleHelperEsp.buildWifiCredentialsPayload("", targetPass)
-          : BleHelperBl602.buildWifiPasswordPacket(targetPass),
+    final passwordSent = await _writeToNodeCharacteristic(
+      BleHelper.buildWifiPasswordPacket(targetPass),
     );
     if (!passwordSent) throw Exception('Не вдалося передати пароль через BLE.');
 
@@ -353,21 +560,17 @@ class BleClientNode implements UsrClient {
     );
 
     final jsonPayload = nodeInfo.toNodeConfigJson();
-    final settingsPacket = deviceType == UsrClientNodeType.esp
-        ? BleHelperEsp.buildSettingsPayload(jsonPayload)
-        : BleHelperBl602.buildSettingsPayload(jsonPayload);
+    final settingsPacket = BleHelper.buildSettingsPayload(jsonPayload);
 
-    final settingsSent = await _writeToBleCharacteristic(settingsPacket);
+    final settingsSent = await _writeToNodeCharacteristic(settingsPacket);
     if (!settingsSent) {
       throw Exception('Не вдалося записати налаштування ноди (${deviceType.name}).');
     }
     debugPrint('[BLE][SETTINGS] Конфігурацію успішно передано: $jsonPayload');
 
     // 5. Запуск підключення до Wi-Fi
-    final connectSent = await _writeToBleCharacteristic(
-      deviceType == UsrClientNodeType.esp
-          ? BleHelperEsp.buildWifiScanCommand() // або відповідна команда ESP
-          : BleHelperBl602.buildWifiConnectSetCommand(),
+    final connectSent = await _writeToNodeCharacteristic(
+        BleHelper.buildWifiConnectSetCommand(),
     );
     if (!connectSent) throw Exception('Не вдалося надіслати команду підключення до Wi-Fi.');
 
@@ -379,11 +582,9 @@ class BleClientNode implements UsrClient {
   @override
   Future<String> postRestart() async {
     try {
-      final Uint8List rebootCmd = deviceType == UsrClientNodeType.esp
-          ? BleHelperEsp.buildRebootCommand()
-          : BleHelperBl602.buildRebootCommand();
+      final Uint8List rebootCmd = BleHelperBl602.buildRebootCommand();
 
-      final success = await _writeToBleCharacteristic(rebootCmd);
+      final success = await _writeToNodeCharacteristic(rebootCmd);
       return success ? "ok" : "Restart Error: Write failed";
     } catch (e) {
       return "Restart Error: $e";
@@ -392,9 +593,9 @@ class BleClientNode implements UsrClient {
 
   Future<List<DataEspBmsInfo>> scanTargetDevices() async {
     bmsList.clear();
-    final bleBmsItems = await _scanBleTargetDevices();
+    final bleBmsItems = await scanBleTargetDevices();
     bmsList.addAll(bleBmsItems);
-    final rs485BmsItems = await _scanRs485TargetDevices();
+    final rs485BmsItems = await scanRs485TargetDevices();
     bmsList.addAll(rs485BmsItems);
     return bmsList;
   }
@@ -424,7 +625,7 @@ class BleClientNode implements UsrClient {
       if (charPath == null) {
         debugPrint(
           '[BLE][NOTIFY][ERROR] '
-              'MAC=$deviceMac, UUID=${BleHelperBl602.BASE_UUID_HOST_READ}: характеристику не знайдено.',
+              'MAC=$deviceMac, UUID=${BleHelper.BASE_UUID_HOST_NOTIFY}: характеристику не знайдено.',
         );
         await _stopBleNotifications();
         return false;
@@ -517,7 +718,7 @@ class BleClientNode implements UsrClient {
     }
   }
 
-  Future<bool> _writeToBleCharacteristic(Uint8List bytes) async {
+  Future<bool> _writeToNodeCharacteristic(Uint8List bytes) async {
     if (bytes.isEmpty) return false;
 
     final deviceMac = mac;
@@ -546,6 +747,15 @@ class BleClientNode implements UsrClient {
         path: DBusObjectPath(characteristicPath),
       );
 
+      // TODO Debug
+      final isCmd = bytes.length >= 18 && ((bytes[0] & 0x30) == 0x00);
+      final kind = isCmd ? 'CMD' : 'DATA';
+      final code = bytes.length > 17 ? (isCmd ? bytes[16] : bytes[17]) : -1;
+      debugPrint(
+        'Debug КРОК 5.3.0.3: [BLE][TX][WRITE] path=$characteristicPath kind=$kind code=$code '
+            'len=${bytes.length} '
+            'hex=${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
+      );
       await object.callMethod(
         'org.bluez.GattCharacteristic1',
         'WriteValue',
@@ -561,6 +771,78 @@ class BleClientNode implements UsrClient {
       rethrow; // <-- Обов'язково прокидаємо далі, щоб перервати ретраї на верхньому рівні!
     } finally {
       await client?.close();
+    }
+  }
+
+  Future<bool> _writeToEspMiniCharacteristic(
+      Uint8List bytes, {
+        List<String> writeTypes = const ['command', 'request'],
+      }) async {
+    if (bytes.isEmpty) return false;
+
+    final deviceMac = mac;
+    if (deviceMac == null || deviceMac.isEmpty) {
+      throw StateError('BLE MAC-адреса не задана.');
+    }
+
+    final devicePath =
+        '/org/bluez/hci0/dev_${deviceMac.replaceAll(':', '_').toUpperCase()}';
+
+    final activeClient = _notifyClient;
+    final activePath = _notifyCharPath;
+
+    Future<bool> writeWithClient(DBusClient client, String charPath) async {
+      final object = DBusRemoteObject(
+        client,
+        name: 'org.bluez',
+        path: DBusObjectPath(charPath),
+      );
+
+      Object? lastError;
+      for (final mode in writeTypes) {
+        try {
+          await object.callMethod(
+            'org.bluez.GattCharacteristic1',
+            'WriteValue',
+            [
+              DBusArray.byte(bytes),
+              DBusDict.stringVariant({'type': DBusString(mode)}),
+            ],
+          );
+          return true;
+        } catch (e) {
+          lastError = e;
+          debugPrint(
+            '[BLE_ESP][WRITE][RETRY] MAC=$deviceMac path=$charPath mode=$mode error=$e',
+          );
+        }
+      }
+
+      debugPrint(
+        '[BLE_ESP][WRITE][ERROR] MAC=$deviceMac path=$charPath error=$lastError',
+      );
+      return false;
+    }
+
+    if (activeClient != null && activePath != null) {
+      final ok = await writeWithClient(activeClient, activePath);
+      if (ok) return true;
+    }
+
+    final fallbackClient = DBusClient.system();
+    try {
+      final charPath = await _findCharacteristicPath(
+        fallbackClient,
+        devicePath,
+        forWrite: true,
+      );
+      if (charPath == null) return false;
+      return await writeWithClient(fallbackClient, charPath);
+    } catch (e) {
+      debugPrint('[BLE_ESP][WRITE][ERROR] MAC=$deviceMac error=$e');
+      rethrow;
+    } finally {
+      await fallbackClient.close();
     }
   }
 
@@ -626,7 +908,7 @@ class BleClientNode implements UsrClient {
 
       if (characteristicPath == null) {
         throw StateError(
-          'BLE characteristic ${BleHelperBl602.BASE_UUID_HOST_READ} не знайдена.',
+          'BLE characteristic ${BleHelper.BASE_UUID_HOST_NOTIFY} не знайдена.',
         );
       }
 
@@ -675,7 +957,7 @@ class BleClientNode implements UsrClient {
 
     debugPrint('[BLE][WIFI_CONNECT][TX] $command');
 
-    final result = await _writeToBleCharacteristic(bytes);
+    final result = await _writeToNodeCharacteristic(bytes);
 
     debugPrint('[BLE][WIFI_CONNECT][RESULT] success=$result');
 
@@ -690,9 +972,9 @@ class BleClientNode implements UsrClient {
 
     while (DateTime.now().isBefore(deadline)) {
       // 1. Запит фактичного стану Wi-Fi
-      final command = BleHelperBl602.buildWifiStateGetCommand();
+      final command = BleHelper.buildWifiStateGetCommand();
 
-      if (!await _writeToBleCharacteristic(command)) {
+      if (!await _writeToNodeCharacteristic(command)) {
         throw Exception('Не вдалося надіслати CMD_WIFI_STATE_GET.');
       }
 
@@ -700,29 +982,29 @@ class BleClientNode implements UsrClient {
       final response = await _readBleCharacteristic();
 
       if (response.isNotEmpty) {
-        final wifiNetwork = BleHelperBl602.parseWifiStateResponse(response);
+        final wifiNetwork = BleHelper.parseWifiStateResponse(response);
 
         if (wifiNetwork != null) {
           // 3. Перевірки через геттери моделі та enum
           if (wifiNetwork.bssid.toUpperCase() == targetBssid.toUpperCase()) {
             switch (wifiNetwork.state) {
             // 1. Успіх
-              case Bl602BleWifiState.WIFI_STATE_CONNECTED_IP_GOT:
-              case Bl602BleWifiState.WIFI_STATE_WITH_AP_CONNECTED_IP_GOT:
+              case BleWifiState.WIFI_STATE_CONNECTED_IP_GOT:
+              case BleWifiState.WIFI_STATE_WITH_AP_CONNECTED_IP_GOT:
                 return wifiNetwork.ssid;
 
             // 2. Явна помилка пароля
-              case Bl602BleWifiState.WIFI_STATE_PSK_ERROR:
+              case BleWifiState.WIFI_STATE_PSK_ERROR:
                 throw Exception('Невірний пароль Wi-Fi (PSK_ERROR).');
 
             // 3. Явна відсутність AP
-              case Bl602BleWifiState.WIFI_STATE_NO_AP_FOUND:
+              case BleWifiState.WIFI_STATE_NO_AP_FOUND:
                 throw Exception('Точку доступу не знайдено в ефірі.');
 
             // 4. Відмова роутера (Deauth by AP -> повернення в IDLE або DISCONNECT)
-              case Bl602BleWifiState.WIFI_STATE_IDLE:
-              case Bl602BleWifiState.WIFI_STATE_DISCONNECT:
-              case Bl602BleWifiState.WIFI_STATE_WITH_AP_DISCONNECT:
+              case BleWifiState.WIFI_STATE_IDLE:
+              case BleWifiState.WIFI_STATE_DISCONNECT:
+              case BleWifiState.WIFI_STATE_WITH_AP_DISCONNECT:
                 throw Exception('Роутер відхилив підключення \n- !!!Деавтентифікація з боку Мережі: Перевір Назву та Пароль [$targetPass].');
 
             // 5. Проміжні стани підключення (CONNECTING 0x02, GETTING_IP 0x03)

@@ -39,7 +39,6 @@ class BleProvisionLinux extends UsrProvisionBase {
     try {
       debugPrint('[BLE][WIFI] Отримання результатів для MAC=$macAddress');
 
-      // final results = await usrClient.getScanResults();
       final results = await usrClient.getScanResults();
 
       debugPrint(
