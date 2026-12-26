@@ -206,115 +206,6 @@ class BleClientNode implements UsrClient {
       await _stopBleNotifications();
     }
   }
-  // Future<List<Map<String, dynamic>>> _getEspMiniScanResultsViaNotify() async {
-  //   final deviceMac = mac;
-  //   if (deviceMac == null || deviceMac.isEmpty) {
-  //     throw StateError('BLE MAC-адреса не задана.');
-  //   }
-  //
-  //   final devicePath =
-  //       '/org/bluez/hci0/dev_${deviceMac.replaceAll(':', '_').toUpperCase()}';
-  //
-  //   debugPrint('КРОК 5.3.1: [BLE_NODE_ESP][CMD_WIFI_SCAN] -> (9) - START');
-  //   await _stopBleNotifications();
-  //   final client = DBusClient.system();
-  //   _notifyClient = client;
-  //
-  //   final charPath = await _findCharacteristicPath(
-  //     client,
-  //     devicePath,
-  //     forWrite: true,
-  //   );
-  //   if (charPath == null) {
-  //     await _stopBleNotifications();
-  //     throw StateError('Характеристику notify для ESP не знайдено.');
-  //   }
-  //
-  //   _notifyCharPath = charPath;
-  //   final buffer = StringBuffer();
-  //   final done = Completer<List<Map<String, dynamic>>>();
-  //
-  //   final stream = DBusSignalStream(
-  //     client,
-  //     sender: 'org.bluez',
-  //     interface: 'org.freedesktop.DBus.Properties',
-  //     name: 'PropertiesChanged',
-  //     path: DBusObjectPath(charPath),
-  //   );
-  //
-  //   _notifySubscription = stream.listen((signal) {
-  //     if (done.isCompleted) return;
-  //     if (signal.values.length < 2) {
-  //       debugPrint('[BLE_ESP][NOTIFY][DBG] short signal values=${signal.values.length}');
-  //       return;
-  //     }
-  //     final iface = signal.values[0];
-  //     final propsVal = signal.values[1];
-  //     if (iface is! DBusString ||
-  //         iface.value != 'org.bluez.GattCharacteristic1' ||
-  //         propsVal is! DBusDict) {
-  //       debugPrint('[BLE_ESP][NOTIFY][DBG] skip iface=$iface propsType=${propsVal.runtimeType}');
-  //       return;
-  //     }
-  //
-  //     final rawVal = propsVal.mapStringVariant()['Value'];
-  //     final arr = rawVal is DBusVariant ? rawVal.value : rawVal;
-  //     if (arr is! DBusArray) return;
-  //
-  //     final bytes = <int>[];
-  //     for (final item in arr.children) {
-  //       if (item is! DBusByte) return;
-  //       bytes.add(item.value);
-  //     }
-  //     if (bytes.isEmpty) return;
-  //
-  //     buffer.write(utf8.decode(bytes, allowMalformed: true));
-  //     final raw = buffer.toString();
-  //     final start = raw.indexOf('{');
-  //     final end = raw.lastIndexOf('}');
-  //     if (start == -1 || end <= start) return;
-  //
-  //     try {
-  //       final decoded = jsonDecode(raw.substring(start, end + 1));
-  //       if (decoded is Map<String, dynamic>) {
-  //         final wifiRaw = (decoded['wifiList'] as List?) ?? const [];
-  //         done.complete(
-  //           wifiRaw
-  //               .whereType()
-  //               .map((e) => Map<String, dynamic>.from(e))
-  //               .toList(),
-  //         );
-  //       }
-  //     } catch (_) {
-  //       // Неповний JSON — чекаємо наступний notify
-  //     }
-  //   });
-  //
-  //   final charObj = DBusRemoteObject(
-  //     client,
-  //     name: 'org.bluez',
-  //     path: DBusObjectPath(charPath),
-  //   );
-  //
-  //   try {
-  //     await charObj.callMethod('org.bluez.GattCharacteristic1', 'StartNotify', []);
-  //
-  //     final scanCmd = Uint8List.fromList('SCAN'.codeUnits);
-  //     if (!await _writeToEspMiniCharacteristic(scanCmd)) {
-  //       throw StateError('Не вдалося надіслати SCAN на ESP.');
-  //     }
-  //
-  //     final networks = await done.future.timeout(const Duration(seconds: 25));
-  //     debugPrint(
-  //       'КРОК 5.4.1: [BLE_NODE_ESP][CMD_WIFI_SCAN] -> (9) - RESULT, networks=${networks.length}',
-  //     );
-  //     return networks;
-  //   } on TimeoutException {
-  //     return const [];
-  //   } finally {
-  //     await _stopBleNotifications();
-  //   }
-  // }
 
   /// Підключення до BLE Node та пошук GATT-характеристики за UUID
   Future<String?> _findCharacteristicPath(
@@ -322,9 +213,6 @@ class BleClientNode implements UsrClient {
       String devicePath, {
         bool forWrite = true,
       }) async {
-    const deviceInterface = 'org.bluez.Device1';
-    const propertiesInterface = 'org.freedesktop.DBus.Properties';
-    const characteristicInterface = 'org.bluez.GattCharacteristic1';
 
     final targetUuid = (forWrite ? BleHelper.BASE_UUID_HOST_WRITE : BleHelper.BASE_UUID_HOST_NOTIFY).toLowerCase();
 
@@ -332,23 +220,23 @@ class BleClientNode implements UsrClient {
 
     final deviceObject = DBusRemoteObject(
       client,
-      name: 'org.bluez',
+      name: BleHelper.BLUEZ_SERVICE,
       path: DBusObjectPath(devicePath),
     );
 
     final objectManager = DBusRemoteObject(
       client,
-      name: 'org.bluez',
+      name: BleHelper.BLUEZ_SERVICE,
       path: DBusObjectPath('/'),
     );
 
     Future<bool?> getConnected() async {
       try {
         final result = await deviceObject.callMethod(
-          propertiesInterface,
+          BleHelper.BLUEZ_PROPERTIES_INTERFACE,
           'Get',
           [
-            const DBusString(deviceInterface),
+            const DBusString(BleHelper.BLUEZ_DEVICE_INTERFACE),
             const DBusString('Connected'),
           ],
         );
@@ -381,7 +269,7 @@ class BleClientNode implements UsrClient {
 
       try {
         await deviceObject.callMethod(
-          deviceInterface,
+          BleHelper.BLUEZ_DEVICE_INTERFACE,
           'Connect',
           [],
         );
@@ -421,7 +309,7 @@ class BleClientNode implements UsrClient {
 
       try {
         final managedObjects = await objectManager.callMethod(
-          'org.freedesktop.DBus.ObjectManager',
+          BleHelper.BLUEZ_OBJECT_MANAGER_INTERFACE,
           'GetManagedObjects',
           [],
         );
@@ -438,7 +326,7 @@ class BleClientNode implements UsrClient {
 
             final interfaces = entry.value as DBusDict;
             final characteristicValue =
-            interfaces.children[const DBusString(characteristicInterface)];
+            interfaces.children[const DBusString(BleHelper.BLUEZ_GATT_CHAR_INTERFACE)];
 
             if (characteristicValue is! DBusDict) {
               continue;
@@ -636,8 +524,8 @@ class BleClientNode implements UsrClient {
 
       final stream = DBusSignalStream(
         client,
-        sender: 'org.bluez',
-        interface: 'org.freedesktop.DBus.Properties',
+        sender: BleHelper.BLUEZ_SERVICE,
+        interface: BleHelper.BLUEZ_PROPERTIES_INTERFACE,
         name: 'PropertiesChanged',
         path: DBusObjectPath(charPath),
       );
@@ -650,7 +538,7 @@ class BleClientNode implements UsrClient {
           final propertiesValue = signal.values[1];
 
           if (interfaceValue is! DBusString ||
-              interfaceValue.value != 'org.bluez.GattCharacteristic1' ||
+              interfaceValue.value != BleHelper.BLUEZ_GATT_CHAR_INTERFACE ||
               propertiesValue is! DBusDict) {
             return;
           }
@@ -693,12 +581,12 @@ class BleClientNode implements UsrClient {
 
       final charObject = DBusRemoteObject(
         client,
-        name: 'org.bluez',
+        name: BleHelper.BLUEZ_SERVICE,
         path: DBusObjectPath(charPath),
       );
 
       await charObject.callMethod(
-        'org.bluez.GattCharacteristic1',
+        BleHelper.BLUEZ_GATT_CHAR_INTERFACE,
         'StartNotify',
         [],
       );
@@ -743,7 +631,7 @@ class BleClientNode implements UsrClient {
 
       final object = DBusRemoteObject(
         client,
-        name: 'org.bluez',
+        name: BleHelper.BLUEZ_SERVICE,
         path: DBusObjectPath(characteristicPath),
       );
 
@@ -757,7 +645,7 @@ class BleClientNode implements UsrClient {
             'hex=${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ')}',
       );
       await object.callMethod(
-        'org.bluez.GattCharacteristic1',
+        BleHelper.BLUEZ_GATT_CHAR_INTERFACE,
         'WriteValue',
         [
           DBusArray.byte(bytes),
@@ -794,7 +682,7 @@ class BleClientNode implements UsrClient {
     Future<bool> writeWithClient(DBusClient client, String charPath) async {
       final object = DBusRemoteObject(
         client,
-        name: 'org.bluez',
+        name: BleHelper.BLUEZ_SERVICE,
         path: DBusObjectPath(charPath),
       );
 
@@ -802,7 +690,7 @@ class BleClientNode implements UsrClient {
       for (final mode in writeTypes) {
         try {
           await object.callMethod(
-            'org.bluez.GattCharacteristic1',
+            BleHelper.BLUEZ_GATT_CHAR_INTERFACE,
             'WriteValue',
             [
               DBusArray.byte(bytes),
@@ -866,12 +754,12 @@ class BleClientNode implements UsrClient {
       try {
         final charObject = DBusRemoteObject(
           client,
-          name: 'org.bluez',
+          name: BleHelper.BLUEZ_SERVICE,
           path: DBusObjectPath(charPath),
         );
 
         await charObject.callMethod(
-          'org.bluez.GattCharacteristic1',
+          BleHelper.BLUEZ_GATT_CHAR_INTERFACE,
           'StopNotify',
           [],
         );
@@ -914,12 +802,12 @@ class BleClientNode implements UsrClient {
 
       final object = DBusRemoteObject(
         client,
-        name: 'org.bluez',
+        name: BleHelper.BLUEZ_SERVICE,
         path: DBusObjectPath(characteristicPath),
       );
 
       final result = await object.callMethod(
-        'org.bluez.GattCharacteristic1',
+        BleHelper.BLUEZ_GATT_CHAR_INTERFACE,
         'ReadValue',
         [DBusDict.stringVariant({})],
       );

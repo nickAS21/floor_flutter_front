@@ -345,6 +345,71 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
   @override
   Widget build(BuildContext context) {
     final bool isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final bool isMobile = MediaQuery.of(context).size.width < 600;
+
+    final String dateText = _currentMode == ViewMode.day
+        ? DateFormat('dd.MM.yyyy').format(_selectedDate)
+        : _currentMode == ViewMode.month
+        ? DateFormat('MMMM yyyy', 'uk').format(_selectedDate)
+        : _currentMode == ViewMode.year
+        ? "Рік: ${_selectedDate.year}"
+        : "${DateFormat('dd.MM').format(_startDate)} - ${DateFormat('dd.MM.yyyy').format(_endDate)}";
+
+    final List<Widget> actionButtons = [
+      IconButton(
+        tooltip: "import history files",
+        icon: const Icon(Icons.upload_file, size: 20, color: Colors.black),
+        visualDensity: VisualDensity.compact,
+        onPressed: _importExcel,
+      ),
+      _isExporting
+          ? const SizedBox(
+        width: 18,
+        height: 18,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      )
+          : IconButton(
+        tooltip: "Експорт поточного перегляду",
+        icon: const Icon(Icons.download, size: 20, color: Colors.black),
+        visualDensity: VisualDensity.compact,
+        onPressed: _exportCurrentView,
+      ),
+      IconButton(
+        tooltip: "RAW експорт з сервера",
+        icon: const Icon(Icons.folder_zip, size: 20, color: Colors.black),
+        visualDensity: VisualDensity.compact,
+        onPressed: _isExporting ? null : _exportRaw,
+      ),
+      IconButton(
+        tooltip: "Select date",
+        icon: const Icon(Icons.calendar_today, size: 20, color: Colors.black),
+        visualDensity: VisualDensity.compact,
+        onPressed: _pickDate,
+      ),
+      PopupMenuButton<ViewMode>(
+        tooltip: "Select period date",
+        icon: const Icon(Icons.tune, size: 20, color: Colors.black),
+        onSelected: (val) async {
+          switch (val) {
+            case ViewMode.period: await _pickPeriod(); break;
+            case ViewMode.month: await _pickMonth(); break;
+            case ViewMode.year: await _pickYear(); break;
+            default: break;
+          }
+        },
+        itemBuilder: (ctx) => const [
+          PopupMenuItem(value: ViewMode.month, child: Text("Місяць")),
+          PopupMenuItem(value: ViewMode.year, child: Text("Рік")),
+          PopupMenuItem(value: ViewMode.period, child: Text("Період")),
+        ],
+      ),
+      ChartScaleSelector(
+        currentScale: _chartScale,
+        onScaleChanged: (newScale) {
+          setState(() => _chartScale = newScale);
+        },
+      ),
+    ];
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -354,92 +419,57 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
             : Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: isMobile
+                  ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        widget.location.label,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.black),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        dateText,
+                        style: TextStyle(fontSize: 12, color: Colors.grey[800], fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: actionButtons,
+                  ),
+                ],
+              )
+                  : Row(
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(widget.location.label,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black)),
                         Text(
-                          _currentMode == ViewMode.day
-                              ? DateFormat('dd.MM.yyyy').format(_selectedDate)
-                              : _currentMode == ViewMode.month
-                              ? DateFormat('MMMM yyyy', 'uk').format(_selectedDate)
-                              : _currentMode == ViewMode.year
-                              ? "Рік: ${_selectedDate.year}"
-                              : "${DateFormat('dd.MM').format(_startDate)} - ${DateFormat('dd.MM.yyyy').format(_endDate)}",
+                          widget.location.label,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.black),
+                        ),
+                        Text(
+                          dateText,
                           style: TextStyle(fontSize: 12, color: Colors.grey[800], fontWeight: FontWeight.w500),
                         ),
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: "import history files",
-                    icon: const Icon(Icons.upload_file, size: 20, color: Colors.black),
-                    onPressed: _importExcel,
-                  ),
-                  _isExporting
-                      ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                      : IconButton(
-                    tooltip: "Експорт поточного перегляду",
-                    icon: const Icon(Icons.download, size: 20, color: Colors.black),
-                    onPressed: _exportCurrentView,
-                  ),
-                  IconButton(
-                    tooltip: "RAW експорт з сервера",
-                    icon: const Icon(Icons.folder_zip, size: 20, color: Colors.black),
-                    onPressed: _isExporting ? null : _exportRaw,
-                  ),
-
-                  IconButton(
-                    tooltip: "Select date",
-                    icon: const Icon(Icons.calendar_today, size: 20, color: Colors.black),
-                    onPressed: _pickDate,
-                  ),
-
-                  PopupMenuButton<ViewMode>(
-                    tooltip: "Select period date",
-                    icon: const Icon(Icons.tune, size: 20, color: Colors.black),
-                    onSelected: (val) async {
-                      switch (val) {
-                        case ViewMode.period: await _pickPeriod(); break;
-                        case ViewMode.month: await _pickMonth(); break;
-                        case ViewMode.year: await _pickYear(); break;
-                        default: break;
-                      }
-                    },
-                    itemBuilder: (ctx) => [
-                      const PopupMenuItem(value: ViewMode.month, child: Text("Місяць")),
-                      const PopupMenuItem(value: ViewMode.year, child: Text("Рік")),
-                      const PopupMenuItem(value: ViewMode.period, child: Text("Період")),
-                    ],
-                  ),
-
-                  // Встановлено уніфікований віджет селектора масштабу
-                  ChartScaleSelector(
-                    currentScale: _chartScale,
-                    onScaleChanged: (newScale) {
-                      setState(() => _chartScale = newScale);
-                    },
-                  ),
+                  ...actionButtons,
                 ],
               ),
             ),
             const Divider(height: 1),
-
             Expanded(
               child: (_currentMode == ViewMode.month || _currentMode == ViewMode.year)
                   ? _buildBarChart(_allData)
                   : _buildCombinedCharts(_allData, isLandscape),
             ),
-
             if (_allData.isNotEmpty && !isLandscape)
               _buildStats(_allData.last),
           ],
@@ -592,8 +622,13 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
   }
 
   Widget _buildStats(AnalyticModel last) {
+    final bool isMobile = MediaQuery.of(context).size.width < 600;
+    final double gridDay = double.parse(last.gridDailyDayPower.toStringAsFixed(2));
+    final double gridNight = double.parse(last.gridDailyNightPower.toStringAsFixed(2));
+    final double gridTotal = gridDay + gridNight;
+
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.fromLTRB(12, 10, 12, isMobile ? 64 : 12),
       color: Colors.grey.withValues(alpha: 0.05),
       child: Column(
         children: [
@@ -605,9 +640,9 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
           ]),
           const SizedBox(height: 8),
           Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-            _statItem("Grid Daily Day", "${last.gridDailyDayPower.toStringAsFixed(2)} kWh", Colors.orange),
-            _statItem("Grid Daily Night", "${last.gridDailyNightPower.toStringAsFixed(2)} kWh", Colors.blue),
-            _statItem("Grid Daily Total", "${last.gridDailyTotalPower.toStringAsFixed(2)} kWh", Colors.deepPurple),
+            _statItem("Grid Daily Day", "${gridDay.toStringAsFixed(2)} kWh", Colors.orange),
+            _statItem("Grid Daily Night", "${gridNight.toStringAsFixed(2)} kWh", Colors.blue),
+            _statItem("Grid Daily Total", "${gridTotal.toStringAsFixed(2)} kWh", Colors.deepPurple),
           ]),
         ],
       ),
@@ -831,7 +866,12 @@ class _AnalyticsSocPowerPageState extends RefreshableState<AnalyticsSocPowerPage
                     const SizedBox(width: 8),
                     _smartStat("G-Night:", selectedData.gridDailyNightPower, Colors.blue),
                     const SizedBox(width: 8),
-                    _smartStat("G-Total:", selectedData.gridDailyTotalPower, Colors.deepPurple),
+                    _smartStat(
+                      "G-Total:",
+                      double.parse(selectedData.gridDailyDayPower.toStringAsFixed(2)) +
+                          double.parse(selectedData.gridDailyNightPower.toStringAsFixed(2)),
+                      Colors.deepPurple,
+                    ),
                   ],
                 ),
               ],

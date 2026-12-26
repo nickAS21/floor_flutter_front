@@ -284,18 +284,22 @@ class _HomePageState extends RefreshableState<HomePage> with SingleTickerProvide
   }
 
   Widget _buildBottomStats(DataHome data) {
+    final double gridDay = double.parse(data.dailyGridDayPower.toStringAsFixed(2));
+    final double gridNight = double.parse(data.dailyGridNightPower.toStringAsFixed(2));
+    final double gridTotal = gridDay + gridNight;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12.0),
       child: Wrap(
         spacing: 10, runSpacing: 10, alignment: WrapAlignment.center,
         children: [
-          _buildStatCard("${data.dailyProductionSolarPower.toStringAsFixed(1)} kWh", AppLocalizations.of(context)!.dailySolarPanel, Icons.wb_sunny_outlined),
-          _buildStatCard("${data.dailyConsumptionPower.toStringAsFixed(1)} kWh", AppLocalizations.of(context)!.dailyLoad, Icons.home_outlined),
-          _buildStatCard("${data.dailyBatteryCharge.toStringAsFixed(1)} kWh", AppLocalizations.of(context)!.dailyBatteryCharge, Icons.battery_charging_full),
-          _buildStatCard("${data.dailyBatteryDischarge.toStringAsFixed(1)} kWh", AppLocalizations.of(context)!.dailyBatteryDischarge, Icons.battery_std),
-          _buildStatCard("${data.dailyGridDayPower.toStringAsFixed(1)} kWh", "Grid Day", Icons.wb_sunny),
-          _buildStatCard("${data.dailyGridNightPower.toStringAsFixed(1)} kWh", "Grid Night", Icons.nightlight_round),
-          _buildStatCard("${data.dailyGridPower.toStringAsFixed(1)} kWh", AppLocalizations.of(context)!.dailyGrid, Icons.electrical_services),
+          _buildStatCard("${data.dailyProductionSolarPower.toStringAsFixed(2)} kWh", AppLocalizations.of(context)!.dailySolarPanel, Icons.wb_sunny_outlined),
+          _buildStatCard("${data.dailyConsumptionPower.toStringAsFixed(2)} kWh", AppLocalizations.of(context)!.dailyLoad, Icons.home_outlined),
+          _buildStatCard("${data.dailyBatteryCharge.toStringAsFixed(2)} kWh", AppLocalizations.of(context)!.dailyBatteryCharge, Icons.battery_charging_full),
+          _buildStatCard("${data.dailyBatteryDischarge.toStringAsFixed(2)} kWh", AppLocalizations.of(context)!.dailyBatteryDischarge, Icons.battery_std),
+          _buildStatCard("${gridDay.toStringAsFixed(2)} kWh", "Grid Day", Icons.wb_sunny),
+          _buildStatCard("${gridNight.toStringAsFixed(2)} kWh", "Grid Night", Icons.nightlight_round),
+          _buildStatCard("${gridTotal.toStringAsFixed(2)} kWh", AppLocalizations.of(context)!.dailyGrid, Icons.electrical_services),
         ],
       ),
     );
